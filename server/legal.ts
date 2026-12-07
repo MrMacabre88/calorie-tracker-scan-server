@@ -12,7 +12,7 @@
  */
 
 export const CONTACT_EMAIL_PLACEHOLDER = "CONTACT_EMAIL_HERE";
-export const EFFECTIVE_DATE = "28 October 2026";
+export const EFFECTIVE_DATE = "7 December 2026";
 export const DEVELOPER_NAME = "Snappy Gecko Studios";
 export const COPYRIGHT_LINE = `© 2026 ${DEVELOPER_NAME}`;
 export const PUBLIC_BASE_URL = "https://calorie-tracker-scan.onrender.com";
@@ -54,6 +54,7 @@ export const PRIVACY_POLICY: LegalDoc = {
         "**Menu & recipe scan** (PortionSnap Pro) works the same way: the menu or recipe photo goes to my server and Google's Gemini API, only when you use it, and my server doesn't store it.",
         "When you ask the **AI coach** (PortionSnap Pro) a question, the question, the last few chat messages and a short summary of today's food log and goals go to my server and Google's Gemini API to write the answer. My server doesn't store them. The chat history stays on your phone.",
         "**Health Connect** (optional, read-only): steps, exercise sessions and active calories are read and used **only on your phone**. They are never sent to my server, Google Gemini or anyone else.",
+        "Optional **meal reminders** for breakfast, lunch and dinner are scheduled on your phone at times you choose. They're off by default, nothing is sent to my server, and you can turn them off in the app or in Android settings.",
         "A **barcode scan** sends just the barcode number to **Open Food Facts**.",
         "If **Send crash reports** is on (it is by default), technical error details go to my server's logs. You can turn this off in Settings.",
         "Your **IP address** is used briefly to stop abuse of the scan service.",
@@ -79,7 +80,7 @@ export const PRIVACY_POLICY: LegalDoc = {
     },
     {
       ul: [
-        "compresses the photo and sends it, along with the image type and a fixed app key that identifies the app (not you), **over HTTPS to my scan server**, hosted by Render in **Singapore**;",
+        "compresses the photo and sends it, along with the image type and a fixed app key that identifies the app (not you), **over HTTPS to my scan server**. Scanning requests are processed by servers hosted by Render in the **United States (Oregon)**;",
         "my server forwards the photo to the **Google Gemini API** with instructions to identify the food and estimate portions and nutrition, then passes the estimate back to your phone.",
       ],
     },
@@ -159,14 +160,14 @@ export const PRIVACY_POLICY: LegalDoc = {
         "**Camera**: to take food photos for AI scan and to read barcodes. Only used when you open those screens.",
         "**Photos / storage**: to pick an existing photo to scan. On newer Android versions this uses the system photo picker, so the app only sees the photo you choose. Older Android versions may ask for storage access instead.",
         "**Health Connect** (only if you connect it): read access to steps, exercise sessions and active calories burned. Android asks you first, and you can choose which types to allow.",
-        "**Notifications**: to remind you when you reach your fasting goal. These reminders are scheduled on your phone. PortionSnap doesn't use a push-notification service and has no server-sent notifications.",
+        "**Notifications**: to remind you when you reach your fasting goal, and, if you switch them on in Settings, to remind you at the times you choose to log breakfast, lunch and dinner. Meal reminders are **off by default**. These are local notifications scheduled on your phone. PortionSnap doesn't use a push-notification service, has no push tokens, and nothing is sent to my servers. Reminder settings stay on your phone and are included in the backup files you make. You can turn reminders off in the app or in Android's notification settings.",
         "**Other technical permissions** added by the app's libraries: internet access, checking network status, vibration, keeping scheduled reminders after a restart, and app-icon badges. A notification library also includes components for Google's push service, and another library includes Google Play's install-referrer service, but PortionSnap doesn't set up or use either.",
       ],
     },
 
     { h2: "11. Backups you make" },
     {
-      p: "Backups are files **you** create: you choose a folder on your phone or share the file to an app you pick, such as Google Drive or email. I never receive them. Backup files contain your PortionSnap data in a readable format and **aren't encrypted**, so keep them somewhere you trust.",
+      p: "Backups are files **you** create: you choose a folder on your phone or share the file to an app you pick, such as Google Drive or email. I never receive them. Backup files contain your PortionSnap data, including meal reminder settings, in a readable format and **aren't encrypted**, so keep them somewhere you trust.",
     },
     {
       p: "**Sharing your progress:** the \"Share my progress\" image is created on your phone. It only goes where you choose in Android's share sheet, and nothing is sent to PortionSnap or my server.",
@@ -193,7 +194,7 @@ export const PRIVACY_POLICY: LegalDoc = {
 
     { h2: "15. Sharing and overseas services" },
     {
-      p: "I don't sell your information or share it for advertising. The only outside services involved are the ones described above: **Render** (hosting, Singapore), **Google** (Gemini API and ML Kit, with servers in the United States and other countries) and **Open Food Facts** (France). Using AI photo scan, menu & recipe scan, the AI coach or barcode lookup means sending that data to these overseas providers. I may also disclose information if the law requires it.",
+      p: "I don't sell your information or share it for advertising. The only outside services involved are the ones described above: **Render** (hosting, United States (Oregon)), **Google** (Gemini API and ML Kit, with servers in the United States and other countries) and **Open Food Facts** (France). Using AI photo scan, menu & recipe scan, the AI coach or barcode lookup means sending that data to these overseas providers. I may also disclose information if the law requires it.",
     },
 
     { h2: "16. Australian privacy law" },

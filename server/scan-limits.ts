@@ -130,6 +130,12 @@ export function clientIp(req: http.IncomingMessage, trustedHops = intEnv("TRUST_
     const v = req.headers[name];
     return (Array.isArray(v) ? v[v.length - 1] : v)?.trim() || "";
   };
+  // A forwarding server (see proxy.ts) passes the real user's IP, trusted only with the shared secret.
+  const proxySecret = process.env.PROXY_SECRET ?? "";
+  if (proxySecret && h("x-proxy-secret") === proxySecret) {
+    const proxied = h("x-proxied-client-ip");
+    if (proxied) return proxied;
+  }
   const cf = h("cf-connecting-ip") || h("true-client-ip");
   if (cf) return cf;
   const raw = req.headers["x-forwarded-for"];

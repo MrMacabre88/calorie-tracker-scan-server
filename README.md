@@ -37,3 +37,17 @@ No database, no logins, no files stored. Photos are passed to Gemini and then di
 - Node 20.12+: `npm install && npm run build && GEMINI_API_KEY=... npm start` (or put the values in a `.env` file, which is git-ignored)
 
 The full app lives in a separate private repository.
+
+## Forwarding mode and Gemini location errors
+
+Gemini only accepts requests from IPs it maps to a supported country. Some Render regions (Singapore, at the time of writing) are mapped to an unsupported location and every call fails with `400 FAILED_PRECONDITION: User location is not supported for the API use.` The server now logs that as one line and answers `{ success: false, error: "Scanning is temporarily unavailable because of a problem on our side..." }` instead of "try a clearer photo".
+
+To keep an old deployment URL working (apps have it baked in) without a new app release, run a second copy in a supported region (e.g. Oregon) and set on the OLD service:
+
+| Variable | Value |
+|---|---|
+| `UPSTREAM_URL` | the new service URL, e.g. `https://calorie-tracker-scan-us.onrender.com` |
+| `PROXY_SECRET` | any long random string; set the SAME value on the new service |
+
+With `UPSTREAM_URL` set, every `/api/*` request (method, path, body up to the size cap, `x-app-token`) is relayed to the new service and its reply is returned unchanged; the real client IP is passed on (only trusted with the shared secret) so per-IP limits still apply to the real user. The legal pages (`/privacy`, `/disclaimer`, `/terms`) are still served locally. The old service doesn't need `GEMINI_API_KEY` in this mode. Unset `UPSTREAM_URL` to go back to normal mode.
+

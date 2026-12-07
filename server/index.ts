@@ -16,6 +16,8 @@
  * SCAN_LIMIT_PER_IP_HOUR (default 30), SCAN_LIMIT_PER_IP_DAY (default 100),
  * SCAN_MAX_BODY_BYTES (default 8 MB), COACH_LIMIT_PER_IP_DAY (default 20), TRUST_PROXY_HOPS (default 1),
  * PRIVACY_CONTACT_EMAIL (shown on the legal pages; default placeholder CONTACT_EMAIL_HERE).
+ * UPSTREAM_URL + PROXY_SECRET (optional): forward every /api/* request to another copy of this
+ * server instead of calling Gemini here (see proxy.ts). Legal pages are still served locally.
  */
 import http from "node:http";
 import { analyzeFoodImage, analyzeMenuImage, askCoach, DEFAULT_GEMINI_MODEL } from "./gemini";
@@ -39,6 +41,7 @@ import {
   type LimitReason,
 } from "./scan-limits";
 import { legalPageFor } from "./legal";
+import { forwardToUpstream, upstreamBase } from "./proxy";
 import { normalizeMenuMode } from "../shared/menu-analysis";
 import { COACH_MAX_BODY_BYTES, SAFETY_REPLY, needsSafetyReply, validateCoachRequest } from "../shared/coach";
 
@@ -129,6 +132,15 @@ export const server = http.createServer(async (req, res) => {
     const page = legalPageFor(path);
     if (page) return sendHtml(res, page, req.method === "HEAD");
   }
+  const upstream = upstreamBase();
+  if (upstream && path.startsWith("/api/")) {
+    return forwardToUpstream(req, res, {
+      base: upstream,
+      secret: process.env.PROXY_SECRET ?? "",
+      clientIp: clientIp(req),
+      maxBytes: MAX_BODY_BYTES,
+    });
+  }
   if (req.method === "GET" && path === "/api/health") {
     return send(res, 200, { ok: true, configured: Boolean(API_KEY), model: MODEL });
   }
@@ -183,6 +195,7 @@ export const server = http.createServer(async (req, res) => {
       apiKey: API_KEY,
       model: MODEL,
       beforeRetry: () => scanLimiter.consumeGlobalOnly(),
+      diag: {},
     });
     return send(res, 200, result);
   }
@@ -230,7 +243,7 @@ export const server = http.createServer(async (req, res) => {
     imageBase64: input.imageBase64,
     mimeType: typeof input.mimeType === "string" ? input.mimeType : undefined,
   };
-  const options = { apiKey: API_KEY, model: MODEL, beforeRetry: () => scanLimiter.consumeGlobalOnly() };
+  const options = { apiKey: API_KEY, model: MODEL, beforeRetry: () => scanLimiter.consumeGlobalOnly(), diag: {} };
   const result = isMenu
     ? await analyzeMenuImage({ ...image, mode: normalizeMenuMode(input.mode) }, options)
     : await analyzeFoodImage(image, options);
@@ -242,6 +255,7 @@ if (process.env.NODE_ENV !== "test") {
     const c = scanLimiter.config;
     console.log(`Calorie Tracker API listening on :${PORT} (model ${MODEL}${API_KEY ? "" : ", GEMINI_API_KEY NOT SET"})`);
     console.log(`Scan limits (photo + menu scans): ${c.perIpHour}/hour and ${c.perIpDay}/day per IP, ${c.dailyCap} Gemini calls/day total (UTC), max body ${MAX_BODY_BYTES} bytes`);
+    if (upstreamBase()) console.log(`Forwarding mode: all /api requests go to ${upstreamBase()}`);
     console.log(`Coach limit: ${coachLimiter.perIpDay} questions/day per IP (also counts toward the global cap)`);
   });
 }

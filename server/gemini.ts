@@ -22,11 +22,25 @@ import {
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 
+/**
+ * Gemini refuses requests whose server IP it maps to an unsupported location
+ * (400 FAILED_PRECONDITION "User location is not supported for the API use."). That is a hosting
+ * problem, not a bad photo, so say so instead of "try a clearer photo".
+ */
+export const LOCATION_BLOCKED_MESSAGE =
+  "Scanning is temporarily unavailable because of a problem on our side, not your photo. Please try again later or add the food manually.";
+
+export function isLocationBlocked(status: number, detail: string): boolean {
+  return status === 400 && /user location is not supported/i.test(detail);
+}
+
 export interface AnalyzeOptions {
   apiKey: string;
   model?: string;
   attempts?: number;
   fetchImpl?: typeof fetch;
+  /** Filled in by the call loops so callers can tell why it failed (e.g. location block). */
+  diag?: { locationBlocked?: boolean };
   /** Called before each retry (attempt 2+). Return false to skip it (e.g. daily cap reached). */
   beforeRetry?: () => boolean;
 }
@@ -47,7 +61,7 @@ export function geminiText(body: unknown): string {
  */
 export async function analyzeFoodImage(
   input: { imageBase64: string; mimeType?: string },
-  { apiKey, model = DEFAULT_GEMINI_MODEL, attempts = 2, fetchImpl = fetch, beforeRetry }: AnalyzeOptions
+  { apiKey, model = DEFAULT_GEMINI_MODEL, attempts = 2, fetchImpl = fetch, beforeRetry, diag }: AnalyzeOptions
 ): Promise<AnalyzeFoodResponse> {
   const data = input.imageBase64.replace(/^data:[^;]+;base64,/, "");
   const mimeType = input.mimeType?.startsWith("image/") ? input.mimeType : "image/jpeg";
@@ -67,6 +81,7 @@ export async function analyzeFoodImage(
     generationConfig: { responseMimeType: "application/json", temperature: 0.2 },
   });
 
+  let locationBlocked = false;
   for (let attempt = 1; attempt <= attempts; attempt++) {
     if (attempt > 1 && beforeRetry && !beforeRetry()) {
       console.warn("[analyze-food] retry skipped: daily scan cap reached");
@@ -79,8 +94,9 @@ export async function analyzeFoodImage(
         body,
       });
       if (!res.ok) {
-        const detail = (await res.text()).slice(0, 500);
+        const detail = (await res.text()).replace(/\s+/g, " ").slice(0, 500);
         console.error(`[analyze-food] Gemini HTTP ${res.status} (attempt ${attempt}): ${detail}`);
+        if (isLocationBlocked(res.status, detail)) locationBlocked = true;
         // Bad key / bad request won't fix itself on retry
         if (res.status === 400 || res.status === 401 || res.status === 403) break;
         continue;
@@ -92,7 +108,7 @@ export async function analyzeFoodImage(
       console.error(`[analyze-food] Gemini call failed (attempt ${attempt}):`, error);
     }
   }
-  return { success: false, error: ANALYZE_FAILED_MESSAGE };
+  return { success: false, error: locationBlocked ? LOCATION_BLOCKED_MESSAGE : ANALYZE_FAILED_MESSAGE };
 }
 
 /**
@@ -104,7 +120,7 @@ export async function generateWithRetry<T>(
   tag: string,
   request: Record<string, unknown>,
   parse: (text: string) => T | null,
-  { apiKey, model = DEFAULT_GEMINI_MODEL, attempts = 2, fetchImpl = fetch, beforeRetry }: AnalyzeOptions
+  { apiKey, model = DEFAULT_GEMINI_MODEL, attempts = 2, fetchImpl = fetch, beforeRetry, diag }: AnalyzeOptions
 ): Promise<T | null> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const body = JSON.stringify(request);
@@ -120,8 +136,9 @@ export async function generateWithRetry<T>(
         body,
       });
       if (!res.ok) {
-        const detail = (await res.text()).slice(0, 500);
+        const detail = (await res.text()).replace(/\s+/g, " ").slice(0, 500);
         console.error(`[${tag}] Gemini HTTP ${res.status} (attempt ${attempt}): ${detail}`);
+        if (isLocationBlocked(res.status, detail) && diag) diag.locationBlocked = true;
         if (res.status === 400 || res.status === 401 || res.status === 403) break;
         continue;
       }
@@ -160,7 +177,8 @@ export async function analyzeMenuImage(
     (text) => parseMenuAnalysis(text, input.mode),
     options
   );
-  return parsed ? { success: true, data: parsed } : { success: false, error: MENU_SCAN_FAILED_MESSAGE };
+  if (parsed) return { success: true, data: parsed };
+  return { success: false, error: options.diag?.locationBlocked ? LOCATION_BLOCKED_MESSAGE : MENU_SCAN_FAILED_MESSAGE };
 }
 
 /** Gemini "contents" for a coach question: prior turns, then today's summary + the question. */
@@ -191,5 +209,6 @@ export async function askCoach(request: CoachRequest, options: AnalyzeOptions): 
     },
     options
   );
-  return reply ? { success: true, reply } : { success: false, error: COACH_FAILED_MESSAGE };
+  if (reply) return { success: true, reply };
+  return { success: false, error: options.diag?.locationBlocked ? LOCATION_BLOCKED_MESSAGE : COACH_FAILED_MESSAGE };
 }

@@ -4,7 +4,7 @@
  * macros per dish (menu) or per serving (recipe). Kept free of server/LLM imports so it
  * can be unit-tested and shared with the app.
  */
-import { parseJsonObject, toConfidence, toNumber, type Confidence } from "./food-analysis";
+import { parseJsonObject, toConfidence, toNumber, toOptionalNumber, type Confidence } from "./food-analysis";
 
 export type MenuScanMode = "auto" | "menu" | "recipe";
 export type MenuScanKind = "menu" | "recipe" | "other";
@@ -20,6 +20,9 @@ export interface MenuDish {
   protein: number;
   carbs: number;
   fat: number;
+  fibre?: number;
+  sugar?: number;
+  sodiumMg?: number;
   /** What one portion means, e.g. "1 restaurant plate (~450g)" or "1 serving (1/4 of recipe)". */
   servingSize: string;
   confidence: Confidence;
@@ -68,6 +71,9 @@ Return ONLY a JSON object with this exact structure:
       "protein": 35,
       "carbs": 60,
       "fat": 28,
+      "fibre": 5,
+      "sugar": 8,
+      "sodiumMg": 890,
       "servingSize": "1 restaurant plate (~450g)",
       "confidence": "medium"
     }
@@ -80,7 +86,7 @@ Rules:
 - MENU: list each food or drink item you can read (up to ${MAX_MENU_DISHES}, skip prices and headings). Estimate ONE typical restaurant portion of each item as served, including listed sides. Use the menu's stated calories if printed.
 - RECIPE: read the ingredients and quantities, work out how many servings it makes ("servings"; use the stated yield, or your best guess), and return the nutrition for ONE serving. Normally one dish; several only if the photo shows several separate recipes. servingSize must say it is one serving, e.g. "1 serving (1/4 of recipe, ~350g)".
 - "servingSize" MUST include an approximate metric weight or volume, e.g. "(~450g)" or "(~330ml)".
-- calories (kcal), protein, carbs and fat (grams) must be plain numbers, not strings, no units.
+- calories (kcal), protein, carbs, fat, fibre, sugar (grams) and sodiumMg (milligrams) must be plain numbers, not strings, no units.
 - confidence: "high" only when calories are printed or quantities are clear, "medium" for typical dishes, "low" for vague names.
 - Never include prices, people, or any other personal details.
 - If the photo isn't a menu or recipe, return kind "other", an empty dishes array and a note saying what you see.`;
@@ -110,16 +116,24 @@ export function parseMenuAnalysis(text: string, mode: MenuScanMode = "auto"): Me
 
   const dishes: MenuDish[] = (list as unknown[])
     .filter((d): d is Record<string, unknown> => !!d && typeof d === "object")
-    .map((d) => ({
-      name: clip(d.name, 80) || "Unnamed dish",
-      description: clip(d.description, 140),
-      calories: Math.round(toNumber(d.calories)),
-      protein: toNumber(d.protein),
-      carbs: toNumber(d.carbs ?? d.carbohydrates),
-      fat: toNumber(d.fat),
-      servingSize: clip(d.servingSize ?? d.serving_size, 80) || "1 serving",
-      confidence: toConfidence(d.confidence),
-    }))
+    .map((d) => {
+      const fibre = toOptionalNumber(d.fibre ?? d.fiber);
+      const sugar = toOptionalNumber(d.sugar ?? d.sugars);
+      const sodiumMg = toOptionalNumber(d.sodiumMg ?? d.sodium_mg ?? d.sodium, true);
+      return {
+        name: clip(d.name, 80) || "Unnamed dish",
+        description: clip(d.description, 140),
+        calories: Math.round(toNumber(d.calories)),
+        protein: toNumber(d.protein),
+        carbs: toNumber(d.carbs ?? d.carbohydrates),
+        fat: toNumber(d.fat),
+        ...(fibre !== undefined ? { fibre } : {}),
+        ...(sugar !== undefined ? { sugar } : {}),
+        ...(sodiumMg !== undefined ? { sodiumMg } : {}),
+        servingSize: clip(d.servingSize ?? d.serving_size, 80) || "1 serving",
+        confidence: toConfidence(d.confidence),
+      };
+    })
     .slice(0, MAX_MENU_DISHES);
 
   const servings = Math.round(toNumber(obj.servings));

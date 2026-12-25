@@ -11,6 +11,9 @@ export interface AnalyzedFood {
   protein: number;
   carbs: number;
   fat: number;
+  fibre?: number;
+  sugar?: number;
+  sodiumMg?: number;
   servingSize: string;
   confidence: Confidence;
 }
@@ -33,6 +36,9 @@ Return ONLY a JSON object with this exact structure:
       "protein": 20,
       "carbs": 30,
       "fat": 8,
+      "fibre": 4,
+      "sugar": 6,
+      "sodiumMg": 420,
       "servingSize": "1 plate (350g)",
       "confidence": "high"
     }
@@ -43,11 +49,11 @@ Return ONLY a JSON object with this exact structure:
 
 Rules:
 - Identify ALL distinct food items visible in the image
-- Estimate calories (kcal) and protein, carbs, fat (grams) for the portion actually visible in the photo
+- Estimate calories (kcal), protein, carbs, fat, fibre, sugar (grams), and sodiumMg (milligrams) for the portion actually visible in the photo
 - "servingSize" describes that visible portion and MUST include an approximate metric weight or volume in parentheses, e.g. "1 slice (120g)", "1 bowl (300g)", "1 glass (250ml)"
 - Use "high", "medium", or "low" for confidence
 - If no food is detected, return an empty foods array with a description explaining what you see
-- calories, protein, carbs, fat and totalCalories must be plain numbers (not strings, no units)`;
+- calories, protein, carbs, fat, fibre, sugar, sodiumMg and totalCalories must be plain numbers (not strings, no units)`;
 }
 
 /** Pull the text out of an OpenAI-style message content (string or array of parts). */
@@ -73,6 +79,17 @@ export function toNumber(value: unknown): number {
   else n = NaN;
   if (!Number.isFinite(n) || n < 0) return 0;
   return Math.round(n * 10) / 10;
+}
+
+/** Optional non-negative number parse: returns undefined when absent/unparseable, else 1 decimal (or integer). */
+export function toOptionalNumber(value: unknown, integer = false): number | undefined {
+  if (value === null || value === undefined || value === "") return undefined;
+  let n: number;
+  if (typeof value === "number") n = value;
+  else if (typeof value === "string") n = parseFloat(value.replace(/,/g, "").replace(/[^0-9.\-]+/g, " ").trim());
+  else return undefined;
+  if (!Number.isFinite(n) || n < 0) return undefined;
+  return integer ? Math.round(n) : Math.round(n * 10) / 10;
 }
 
 export function toConfidence(value: unknown): Confidence {
@@ -116,15 +133,23 @@ export function parseFoodAnalysis(text: string): FoodAnalysis | null {
 
   const foods: AnalyzedFood[] = (obj.foods as unknown[])
     .filter((f): f is Record<string, unknown> => !!f && typeof f === "object")
-    .map((f) => ({
-      name: String(f.name ?? "").trim() || "Unknown food",
-      calories: Math.round(toNumber(f.calories)),
-      protein: toNumber(f.protein),
-      carbs: toNumber(f.carbs ?? f.carbohydrates),
-      fat: toNumber(f.fat),
-      servingSize: String(f.servingSize ?? f.serving_size ?? "").trim() || "1 serving",
-      confidence: toConfidence(f.confidence),
-    }));
+    .map((f) => {
+      const fibre = toOptionalNumber(f.fibre ?? f.fiber);
+      const sugar = toOptionalNumber(f.sugar ?? f.sugars);
+      const sodiumMg = toOptionalNumber(f.sodiumMg ?? f.sodium_mg ?? f.sodium, true);
+      return {
+        name: String(f.name ?? "").trim() || "Unknown food",
+        calories: Math.round(toNumber(f.calories)),
+        protein: toNumber(f.protein),
+        carbs: toNumber(f.carbs ?? f.carbohydrates),
+        fat: toNumber(f.fat),
+        ...(fibre !== undefined ? { fibre } : {}),
+        ...(sugar !== undefined ? { sugar } : {}),
+        ...(sodiumMg !== undefined ? { sodiumMg } : {}),
+        servingSize: String(f.servingSize ?? f.serving_size ?? "").trim() || "1 serving",
+        confidence: toConfidence(f.confidence),
+      };
+    });
 
   const summed = foods.reduce((sum, f) => sum + f.calories, 0);
   const total = toNumber(obj.totalCalories);
@@ -137,13 +162,19 @@ export function parseFoodAnalysis(text: string): FoodAnalysis | null {
 }
 
 /** Values for an entry after applying a servings multiplier (matches how the log totals entries). */
-export function scaleFood(food: Pick<AnalyzedFood, "calories" | "protein" | "carbs" | "fat">, servings: number) {
+export function scaleFood(
+  food: Pick<AnalyzedFood, "calories" | "protein" | "carbs" | "fat" | "fibre" | "sugar" | "sodiumMg">,
+  servings: number,
+) {
   const s = Number.isFinite(servings) && servings > 0 ? servings : 1;
   return {
     calories: Math.round(food.calories * s),
     protein: Math.round(food.protein * s),
     carbs: Math.round(food.carbs * s),
     fat: Math.round(food.fat * s),
+    ...(food.fibre !== undefined ? { fibre: Math.round(food.fibre * s * 10) / 10 } : {}),
+    ...(food.sugar !== undefined ? { sugar: Math.round(food.sugar * s * 10) / 10 } : {}),
+    ...(food.sodiumMg !== undefined ? { sodiumMg: Math.round(food.sodiumMg * s) } : {}),
   };
 }
 
